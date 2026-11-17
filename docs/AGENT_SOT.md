@@ -10,8 +10,7 @@
 Use live systems to verify volatile claims. `docs/wiki/` is the canonical
 durable memory. For durable context, use [`wiki/ledger.md`](wiki/ledger.md) and [`wiki/current-state.md`](wiki/current-state.md).
 The canonical order is live systems > dated wiki ledger > session checkpoint >
-wiki synthesis > Graphiti episodic context > scratch files. Graphiti calls use
-only `group_id=tiletactician-docs` and never override the wiki.
+wiki synthesis > scratch files. Graphiti was retired on 2026-11-01 (AXI-475).
 
 ## Active alerts
 

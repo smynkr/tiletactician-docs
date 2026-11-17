@@ -1,7 +1,7 @@
 ---
 title: Wiki schema
 category: schema
-updated: 2026-08-11
+updated: 2026-11-17
 summary: Wiki schema, routing, and capture contract
 nav_order: 10
 ---
@@ -24,15 +24,12 @@ or volatile external state. Put a command that can re-check a volatile claim
 in a re-verify list rather than recording its value here.
 
 The source order is live systems > dated [[ledger]] > session checkpoint > wiki
-synthesis > Graphiti > scratch. Update this wiki before a Graphiti episode;
-record the page, heading, revision provenance, and re-verification command.
-Every Graphiti read and write uses exactly `group_id=tiletactician-docs`; it never
-overrides the wiki.
+synthesis > scratch. Keep durable facts in the wiki and use checkpoints as resume pointers.
 
+Graphiti was retired on 2026-11-01 (AXI-475). Hindsight and Mem Palace are archived.
+Do not use these services for queries, writes, orientation, resume, or gate satisfaction.
+Historical exports are inert evidence only.
 
-Hindsight and Mem Palace are fully archived. Do not query them, write them, use them
-for orientation/resume, or accept them as gate satisfaction. Historical exports are
-inert evidence only.
 ## Content boundary
 
 Flat MDX in `tiletactician/` plus `docs.json` are canonical; `content/docs/` is
