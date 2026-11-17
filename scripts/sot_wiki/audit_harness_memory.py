@@ -153,13 +153,17 @@ def _validate_checkclear(repo: Path) -> None:
 
 
 def _validate_clients(repo: Path) -> None:
-    servers = _read_json(repo, ".mcp.json").get("mcpServers")
-    if not isinstance(servers, dict):
-        raise AuditError(".mcp.json mcpServers must be an object")
-    if any(name.casefold() == "graphiti" for name in servers):
-        raise AuditError(".mcp.json must not register retired Graphiti")
+    claude_path = repo / ".mcp.json"
+    if claude_path.exists() or claude_path.is_symlink():
+        servers = _read_json(repo, ".mcp.json").get("mcpServers")
+        if not isinstance(servers, dict):
+            raise AuditError(".mcp.json mcpServers must be an object")
+        if any(name.casefold() == "graphiti" for name in servers):
+            raise AuditError(".mcp.json must not register retired Graphiti")
 
     config_path = repo / ".codex/config.toml"
+    if not config_path.exists() and not config_path.is_symlink():
+        return
     if not config_path.is_file() or config_path.is_symlink():
         raise AuditError("missing or unsafe .codex/config.toml")
     try:

@@ -184,6 +184,13 @@ class HarnessMemoryAuditTests(unittest.TestCase):
             "checkclear local_breadcrumb path must equal '.agents/checkpoints'",
         )
 
+    def test_absent_project_mcp_configs_are_allowed(self) -> None:
+        root = self.make_repo()
+        (root / ".mcp.json").unlink()
+        (root / ".codex/config.toml").unlink()
+        result = self.run_audit(root)
+        self.assertEqual(0, result.returncode, result.stdout)
+
     def test_graphiti_registrations_are_rejected(self) -> None:
         root = self.make_repo()
         self.write_json(root / ".mcp.json", {"mcpServers": {"graphiti": {}}})
