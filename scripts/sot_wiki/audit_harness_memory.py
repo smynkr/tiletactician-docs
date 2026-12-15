@@ -12,6 +12,7 @@ from typing import Any
 
 
 MANIFEST_PATH = Path(".codex/harness-memory.json")
+RETIRED_GRAPHITI_HOST = "mem.axiomlocus.io"
 EXPECTED: dict[str, object] = {
     "schema_version": 1,
     "project_id": "tiletactician-docs",
@@ -152,13 +153,26 @@ def _validate_checkclear(repo: Path) -> None:
     )
 
 
+def _registers_retired_graphiti(servers: dict[str, Any]) -> bool:
+    """True when a server is named graphiti or its URL names the retired endpoint."""
+    for name, definition in servers.items():
+        if name.casefold() == "graphiti":
+            return True
+        url = definition.get("url") if isinstance(definition, dict) else None
+        if isinstance(url, str):
+            folded = url.casefold()
+            if RETIRED_GRAPHITI_HOST in folded or "graphiti" in folded:
+                return True
+    return False
+
+
 def _validate_clients(repo: Path) -> None:
     claude_path = repo / ".mcp.json"
     if claude_path.exists() or claude_path.is_symlink():
         servers = _read_json(repo, ".mcp.json").get("mcpServers")
         if not isinstance(servers, dict):
             raise AuditError(".mcp.json mcpServers must be an object")
-        if any(name.casefold() == "graphiti" for name in servers):
+        if _registers_retired_graphiti(servers):
             raise AuditError(".mcp.json must not register retired Graphiti")
 
     config_path = repo / ".codex/config.toml"
@@ -173,7 +187,7 @@ def _validate_clients(repo: Path) -> None:
     servers = config.get("mcp_servers", {})
     if not isinstance(servers, dict):
         raise AuditError(".codex/config.toml mcp_servers must be a table")
-    if any(name.casefold() == "graphiti" for name in servers):
+    if _registers_retired_graphiti(servers):
         raise AuditError(".codex/config.toml must not register retired Graphiti")
 
 

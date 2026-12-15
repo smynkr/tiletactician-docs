@@ -202,6 +202,35 @@ class HarnessMemoryAuditTests(unittest.TestCase):
         )
         self.assert_blocked(root, ".codex/config.toml must not register retired Graphiti")
 
+    def test_retired_endpoint_under_another_name_is_rejected(self) -> None:
+        for url in ("https://MEM.axiomlocus.io/mcp", "${GRAPHITI_MCP_URL}"):
+            root = self.make_repo()
+            self.write_json(
+                root / ".mcp.json",
+                {"mcpServers": {"memory": {"type": "http", "url": url}}},
+            )
+            self.assert_blocked(root, ".mcp.json must not register retired Graphiti")
+
+        root = self.make_repo()
+        (root / ".codex/config.toml").write_text(
+            '[mcp_servers.memory]\nurl = "https://mem.axiomlocus.io/mcp"\n',
+            encoding="utf-8",
+        )
+        self.assert_blocked(root, ".codex/config.toml must not register retired Graphiti")
+
+    def test_unrelated_mcp_servers_are_allowed(self) -> None:
+        root = self.make_repo()
+        self.write_json(
+            root / ".mcp.json",
+            {"mcpServers": {"docs": {"type": "http", "url": "https://example.com/mcp"}}},
+        )
+        (root / ".codex/config.toml").write_text(
+            '[mcp_servers.docs]\nurl = "https://example.com/mcp"\n',
+            encoding="utf-8",
+        )
+        result = self.run_audit(root)
+        self.assertEqual(0, result.returncode, result.stdout)
+
     def test_missing_referenced_path_fails_closed(self) -> None:
         root = self.make_repo()
         (root / "docs/AGENT_SOT.md").unlink()
