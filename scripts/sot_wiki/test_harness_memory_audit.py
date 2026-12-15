@@ -14,7 +14,6 @@ VALID_MANIFEST = {
     "project_id": "tiletactician-docs",
     "wiki_root": "docs/wiki",
     "agent_sot": "docs/AGENT_SOT.md",
-    "graphiti_group_id": "tiletactician-docs",
 }
 
 
@@ -32,7 +31,7 @@ class HarnessMemoryAuditTests(unittest.TestCase):
             root / ".agents/checkclear.config.json",
             {
                 "schema_version": 1,
-                "required_stores": ["local_breadcrumb", "graphiti"],
+                "required_stores": ["local_breadcrumb"],
                 "stores": {
                     "local_breadcrumb": {
                         "enabled": True,
@@ -40,47 +39,11 @@ class HarnessMemoryAuditTests(unittest.TestCase):
                         "how": "write",
                         "readback": "read",
                     },
-                    "graphiti": {
-                        "enabled": True,
-                        "group_id": "tiletactician-docs",
-                        "how": "write",
-                        "readback": "read",
-                    },
                 },
             },
         )
-        self.write_json(
-            root / ".mcp.json",
-            {
-                "mcpServers": {
-                    "graphiti": {
-                        "type": "http",
-                        "url": (
-                            "${GRAPHITI_MCP_URL:-"
-                            "https://mem.axiomlocus.io/mcp}"
-                        ),
-                        "headers": {
-                            "CF-Access-Client-Id": "${CF_ACCESS_CLIENT_ID}",
-                            "CF-Access-Client-Secret": (
-                                "${CF_ACCESS_CLIENT_SECRET}"
-                            ),
-                        },
-                    }
-                }
-            },
-        )
-        (root / ".codex/config.toml").write_text(
-            '[mcp_servers.graphiti]\n'
-            'url = "https://mem.axiomlocus.io/mcp"\n'
-            "enabled = true\n"
-            "required = true\n"
-            "startup_timeout_sec = 15\n"
-            "tool_timeout_sec = 60\n"
-            "[mcp_servers.graphiti.env_http_headers]\n"
-            '"CF-Access-Client-Id" = "CF_ACCESS_CLIENT_ID"\n'
-            '"CF-Access-Client-Secret" = "CF_ACCESS_CLIENT_SECRET"\n',
-            encoding="utf-8",
-        )
+        self.write_json(root / ".mcp.json", {"mcpServers": {}})
+        (root / ".codex/config.toml").write_text("[mcp_servers]\n", encoding="utf-8")
         return root
 
     @staticmethod
@@ -145,20 +108,8 @@ class HarnessMemoryAuditTests(unittest.TestCase):
 
         root = self.make_repo()
         path = root / ".mcp.json"
-        path.write_text(
-            path.read_text(encoding="utf-8").replace(
-                '"url": "${GRAPHITI_MCP_URL:-'
-                'https://mem.axiomlocus.io/mcp}"',
-                '"url": "https://evil.invalid/mcp", '
-                '"url": "${GRAPHITI_MCP_URL:-'
-                'https://mem.axiomlocus.io/mcp}"',
-            ),
-            encoding="utf-8",
-        )
-        self.assert_blocked(
-            root,
-            ".mcp.json contains duplicate key: url",
-        )
+        path.write_text('{"mcpServers":{},"mcpServers":{}}', encoding="utf-8")
+        self.assert_blocked(root, ".mcp.json contains duplicate key: mcpServers")
 
     def test_schema_and_types_are_exact(self) -> None:
         cases = [
@@ -173,24 +124,16 @@ class HarnessMemoryAuditTests(unittest.TestCase):
             with self.subTest(message=message):
                 self.assert_blocked(self.make_repo(manifest), message)
 
-    def test_wrong_project_or_graphiti_group_fails_closed(self) -> None:
-        for field in ("project_id", "graphiti_group_id"):
-            with self.subTest(field=field):
-                self.assert_blocked(
-                    self.make_repo({**VALID_MANIFEST, field: "other"}),
-                    f"{field} must equal 'tiletactician-docs'",
-                )
-
-    def test_checkclear_group_must_match_manifest_identity(self) -> None:
-        root = self.make_repo()
-        path = root / ".agents/checkclear.config.json"
-        config = self.read_json(path)
-        config["stores"]["graphiti"]["group_id"] = "other"
-        self.write_json(path, config)
+    def test_wrong_project_fails_closed(self) -> None:
         self.assert_blocked(
-            root,
-            "checkclear graphiti group_id must equal 'tiletactician-docs'",
+            self.make_repo({**VALID_MANIFEST, "project_id": "other"}),
+            "project_id must equal 'tiletactician-docs'",
         )
+
+    def test_legacy_graphiti_group_does_not_affect_identity(self) -> None:
+        root = self.make_repo({**VALID_MANIFEST, "graphiti_group_id": "ignored"})
+        result = self.run_audit(root)
+        self.assertEqual(0, result.returncode, result.stdout)
 
     def test_checkclear_schema_version_rejects_boolean_true(self) -> None:
         root = self.make_repo()
@@ -206,9 +149,9 @@ class HarnessMemoryAuditTests(unittest.TestCase):
         root = self.make_repo()
         path = root / ".agents/checkclear.config.json"
         config = self.read_json(path)
-        config["stores"]["graphiti"]["enabled"] = False
+        config["stores"]["local_breadcrumb"]["enabled"] = False
         self.write_json(path, config)
-        self.assert_blocked(root, "checkclear store graphiti must be enabled")
+        self.assert_blocked(root, "checkclear store local_breadcrumb must be enabled")
 
         root = self.make_repo()
         path = root / ".agents/checkclear.config.json"
@@ -224,11 +167,11 @@ class HarnessMemoryAuditTests(unittest.TestCase):
         root = self.make_repo()
         path = root / ".agents/checkclear.config.json"
         config = self.read_json(path)
-        config["required_stores"] = ["local_breadcrumb"]
+        config["required_stores"] = ["local_breadcrumb", "graphiti"]
         self.write_json(path, config)
         self.assert_blocked(
             root,
-            "checkclear required_stores must be local_breadcrumb and graphiti",
+            "checkclear required_stores must be local_breadcrumb",
         )
 
         root = self.make_repo()
@@ -241,62 +184,52 @@ class HarnessMemoryAuditTests(unittest.TestCase):
             "checkclear local_breadcrumb path must equal '.agents/checkpoints'",
         )
 
-    def test_graphiti_client_urls_and_environment_headers_are_exact(self) -> None:
+    def test_absent_project_mcp_configs_are_allowed(self) -> None:
         root = self.make_repo()
-        path = root / ".mcp.json"
-        config = self.read_json(path)
-        config["mcpServers"]["graphiti"]["headers"][
-            "CF-Access-Client-Secret"
-        ] = "literal-secret"
-        self.write_json(path, config)
-        self.assert_blocked(
-            root,
-            ".mcp.json graphiti headers must use exact environment references",
-        )
+        (root / ".mcp.json").unlink()
+        (root / ".codex/config.toml").unlink()
+        result = self.run_audit(root)
+        self.assertEqual(0, result.returncode, result.stdout)
+
+    def test_graphiti_registrations_are_rejected(self) -> None:
+        root = self.make_repo()
+        self.write_json(root / ".mcp.json", {"mcpServers": {"graphiti": {}}})
+        self.assert_blocked(root, ".mcp.json must not register retired Graphiti")
 
         root = self.make_repo()
-        path = root / ".codex/config.toml"
-        path.write_text(
-            path.read_text(encoding="utf-8").replace(
-                "https://mem.axiomlocus.io/mcp",
-                "https://example.invalid/mcp",
-            ),
-            encoding="utf-8",
+        (root / ".codex/config.toml").write_text(
+            "[mcp_servers.graphiti]\nenabled = false\n", encoding="utf-8"
         )
-        self.assert_blocked(
-            root,
-            ".codex/config.toml graphiti client is unsafe or noncanonical",
-        )
+        self.assert_blocked(root, ".codex/config.toml must not register retired Graphiti")
 
-    def test_graphiti_client_cannot_be_disabled_or_use_static_auth(self) -> None:
-        root = self.make_repo()
-        path = root / ".codex/config.toml"
-        path.write_text(
-            path.read_text(encoding="utf-8").replace(
-                "enabled = true",
-                "enabled = false",
-            ),
-            encoding="utf-8",
-        )
-        self.assert_blocked(
-            root,
-            ".codex/config.toml graphiti client is unsafe or noncanonical",
-        )
+    def test_retired_endpoint_under_another_name_is_rejected(self) -> None:
+        for url in ("https://MEM.axiomlocus.io/mcp", "${GRAPHITI_MCP_URL}"):
+            root = self.make_repo()
+            self.write_json(
+                root / ".mcp.json",
+                {"mcpServers": {"memory": {"type": "http", "url": url}}},
+            )
+            self.assert_blocked(root, ".mcp.json must not register retired Graphiti")
 
         root = self.make_repo()
-        path = root / ".codex/config.toml"
-        path.write_text(
-            path.read_text(encoding="utf-8").replace(
-                "[mcp_servers.graphiti.env_http_headers]",
-                'http_headers = { Authorization = "secret" }\n'
-                "[mcp_servers.graphiti.env_http_headers]",
-            ),
+        (root / ".codex/config.toml").write_text(
+            '[mcp_servers.memory]\nurl = "https://mem.axiomlocus.io/mcp"\n',
             encoding="utf-8",
         )
-        self.assert_blocked(
-            root,
-            ".codex/config.toml must not contain static auth",
+        self.assert_blocked(root, ".codex/config.toml must not register retired Graphiti")
+
+    def test_unrelated_mcp_servers_are_allowed(self) -> None:
+        root = self.make_repo()
+        self.write_json(
+            root / ".mcp.json",
+            {"mcpServers": {"docs": {"type": "http", "url": "https://example.com/mcp"}}},
         )
+        (root / ".codex/config.toml").write_text(
+            '[mcp_servers.docs]\nurl = "https://example.com/mcp"\n',
+            encoding="utf-8",
+        )
+        result = self.run_audit(root)
+        self.assertEqual(0, result.returncode, result.stdout)
 
     def test_missing_referenced_path_fails_closed(self) -> None:
         root = self.make_repo()

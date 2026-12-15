@@ -12,21 +12,12 @@ from typing import Any
 
 
 MANIFEST_PATH = Path(".codex/harness-memory.json")
+RETIRED_GRAPHITI_HOST = "mem.axiomlocus.io"
 EXPECTED: dict[str, object] = {
     "schema_version": 1,
     "project_id": "tiletactician-docs",
     "wiki_root": "docs/wiki",
     "agent_sot": "docs/AGENT_SOT.md",
-    "graphiti_group_id": "tiletactician-docs",
-}
-CANONICAL_URL = "https://mem.axiomlocus.io/mcp"
-CODEX_ENV_HEADERS = {
-    "CF-Access-Client-Id": "CF_ACCESS_CLIENT_ID",
-    "CF-Access-Client-Secret": "CF_ACCESS_CLIENT_SECRET",
-}
-CLAUDE_ENV_HEADERS = {
-    "CF-Access-Client-Id": "${CF_ACCESS_CLIENT_ID}",
-    "CF-Access-Client-Secret": "${CF_ACCESS_CLIENT_SECRET}",
 }
 
 
@@ -88,12 +79,12 @@ def _read_manifest(repo: Path) -> dict[str, Any]:
 
 
 def _validate_manifest(manifest: dict[str, Any]) -> None:
-    if set(manifest) != set(EXPECTED):
+    if set(manifest) - {"graphiti_group_id"} != set(EXPECTED):
         raise AuditError("manifest keys mismatch")
     schema_version = manifest["schema_version"]
     if type(schema_version) is not int or schema_version != 1:
         raise AuditError("schema_version must be integer 1")
-    for key in ("project_id", "wiki_root", "agent_sot", "graphiti_group_id"):
+    for key in ("project_id", "wiki_root", "agent_sot"):
         expected = EXPECTED[key]
         if not isinstance(manifest[key], str) or manifest[key] != expected:
             raise AuditError(f"{key} must equal {expected!r}")
@@ -136,26 +127,20 @@ def _validate_checkclear(repo: Path) -> None:
     schema_version = config.get("schema_version")
     if type(schema_version) is not int or schema_version != 1:
         raise AuditError("checkclear schema_version must equal 1")
-    if config.get("required_stores") != ["local_breadcrumb", "graphiti"]:
-        raise AuditError(
-            "checkclear required_stores must be local_breadcrumb and graphiti"
-        )
+    if config.get("required_stores") != ["local_breadcrumb"]:
+        raise AuditError("checkclear required_stores must be local_breadcrumb")
     stores = config.get("stores")
-    if not isinstance(stores, dict):
-        raise AuditError("checkclear stores must be an object")
-    if set(stores) != {"local_breadcrumb", "graphiti"}:
-        raise AuditError("checkclear stores must be local_breadcrumb and graphiti")
-    for name in ("local_breadcrumb", "graphiti"):
-        store = stores.get(name)
-        if not isinstance(store, dict) or store.get("enabled") is not True:
-            raise AuditError(f"checkclear store {name} must be enabled")
-        if "condition" in store:
-            raise AuditError(f"checkclear store {name} must not have condition")
-        for key in ("how", "readback"):
-            if not isinstance(store.get(key), str) or not store[key].strip():
-                raise AuditError(f"checkclear store {name} requires nonempty {key}")
-
+    if not isinstance(stores, dict) or set(stores) != {"local_breadcrumb"}:
+        raise AuditError("checkclear stores must be local_breadcrumb")
     local = stores["local_breadcrumb"]
+    if not isinstance(local, dict) or local.get("enabled") is not True:
+        raise AuditError("checkclear store local_breadcrumb must be enabled")
+    if "condition" in local:
+        raise AuditError("checkclear store local_breadcrumb must not have condition")
+    for key in ("how", "readback"):
+        if not isinstance(local.get(key), str) or not local[key].strip():
+            raise AuditError(f"checkclear store local_breadcrumb requires nonempty {key}")
+
     if local.get("path") != ".agents/checkpoints":
         raise AuditError(
             "checkclear local_breadcrumb path must equal '.agents/checkpoints'"
@@ -167,49 +152,43 @@ def _validate_checkclear(repo: Path) -> None:
         "directory",
     )
 
-    graphiti = stores["graphiti"]
-    if graphiti.get("group_id") != EXPECTED["graphiti_group_id"]:
-        raise AuditError("checkclear graphiti group_id must equal 'tiletactician-docs'")
+
+def _registers_retired_graphiti(servers: dict[str, Any]) -> bool:
+    """True when a server is named graphiti or its URL names the retired endpoint."""
+    for name, definition in servers.items():
+        if name.casefold() == "graphiti":
+            return True
+        url = definition.get("url") if isinstance(definition, dict) else None
+        if isinstance(url, str):
+            folded = url.casefold()
+            if RETIRED_GRAPHITI_HOST in folded or "graphiti" in folded:
+                return True
+    return False
 
 
 def _validate_clients(repo: Path) -> None:
-    servers = _read_json(repo, ".mcp.json").get("mcpServers")
-    if not isinstance(servers, dict):
-        raise AuditError(".mcp.json mcpServers must be an object")
-    mcp = servers.get("graphiti")
-    if (
-        not isinstance(mcp, dict)
-        or set(mcp) != {"type", "url", "headers"}
-        or mcp.get("type") != "http"
-        or mcp.get("url")
-        != "${GRAPHITI_MCP_URL:-https://mem.axiomlocus.io/mcp}"
-    ):
-        raise AuditError(".mcp.json graphiti client has unsafe or noncanonical URL")
-    if mcp.get("headers") != CLAUDE_ENV_HEADERS:
-        raise AuditError(
-            ".mcp.json graphiti headers must use exact environment references"
-        )
+    claude_path = repo / ".mcp.json"
+    if claude_path.exists() or claude_path.is_symlink():
+        servers = _read_json(repo, ".mcp.json").get("mcpServers")
+        if not isinstance(servers, dict):
+            raise AuditError(".mcp.json mcpServers must be an object")
+        if _registers_retired_graphiti(servers):
+            raise AuditError(".mcp.json must not register retired Graphiti")
 
     config_path = repo / ".codex/config.toml"
+    if not config_path.exists() and not config_path.is_symlink():
+        return
     if not config_path.is_file() or config_path.is_symlink():
         raise AuditError("missing or unsafe .codex/config.toml")
     try:
         config = tomllib.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
         raise AuditError(".codex/config.toml is invalid") from exc
-    servers = config.get("mcp_servers")
-    graphiti = servers.get("graphiti") if isinstance(servers, dict) else None
-    if (
-        not isinstance(graphiti, dict)
-        or graphiti.get("enabled") is not True
-        or graphiti.get("required") is not True
-        or graphiti.get("url") != CANONICAL_URL
-    ):
-        raise AuditError(".codex/config.toml graphiti client is unsafe or noncanonical")
-    if graphiti.get("env_http_headers") != CODEX_ENV_HEADERS:
-        raise AuditError(".codex/config.toml env_http_headers mismatch")
-    if "http_headers" in graphiti or "bearer_token_env_var" in graphiti:
-        raise AuditError(".codex/config.toml must not contain static auth")
+    servers = config.get("mcp_servers", {})
+    if not isinstance(servers, dict):
+        raise AuditError(".codex/config.toml mcp_servers must be a table")
+    if _registers_retired_graphiti(servers):
+        raise AuditError(".codex/config.toml must not register retired Graphiti")
 
 
 def audit(repo_arg: str) -> None:

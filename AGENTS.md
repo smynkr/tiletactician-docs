@@ -2,17 +2,16 @@
 
 ## Memory routing
 
-1. Read `.codex/harness-memory.json`; the project is `tiletactician-docs` and
-   the only permitted Graphiti group is `group_id=tiletactician-docs`.
+1. Read `.codex/harness-memory.json` for the `tiletactician-docs` project and wiki identity.
 2. Read generated `docs/AGENT_SOT.md`.
 3. Follow it into canonical `docs/wiki/` before broad repository searches.
 
 Precedence: live systems > dated wiki ledger > session checkpoint > wiki
-synthesis > Graphiti episodic context > scratch files. `docs/wiki/` is the
+synthesis > scratch files. `docs/wiki/` is the
 canonical durable memory.
-Hindsight and Mem Palace are fully archived. Do not query them, write them, use them
-for orientation/resume, or accept them as gate satisfaction. Historical exports are
-inert evidence only.
+Graphiti was retired on 2026-11-01 (AXI-475). Hindsight and Mem Palace are archived.
+Do not use these services for queries, writes, orientation, resume, or gate satisfaction.
+Historical exports are inert evidence only.
 
 
 ## Content invariant
